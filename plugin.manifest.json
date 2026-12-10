@@ -29,6 +29,12 @@
       "version": "1.0.0",
       "description": "Destroy a managed machine (refused for observe-only machines).",
       "required_scopes": ["infra:destroy"]
+    },
+    {
+      "name": "infra.collector.profile",
+      "version": "1.0.0",
+      "description": "Render versioned OTel + DCGM collector profiles for VM, bare-metal, and K8s.",
+      "required_scopes": ["infra:read"]
     }
   ],
   "operations": [
@@ -52,6 +58,29 @@
         "type": "object",
         "properties": {
           "items": {"type": "array"}
+        }
+      }
+    },
+    {
+      "name": "infra.render_collector_profile",
+      "summary": "Render versioned OTel + DCGM collector config for VM, bare-metal, or K8s",
+      "description": "Generates deduplicated collector config with multiline traceback support and bounded disk buffer.",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "default_deadline_seconds": 30,
+      "required_scopes": ["infra:read"],
+      "input_schema": {
+        "type": "object",
+        "required": ["target_kind", "site", "otlp_gateway_endpoint"],
+        "properties": {
+          "target_kind": {"type": "string", "enum": ["vm", "bare-metal", "kubernetes"]},
+          "site": {"type": "string"},
+          "otlp_gateway_endpoint": {"type": "string"},
+          "project_id": {"type": "integer"},
+          "has_nvidia_gpu": {"type": "boolean"},
+          "scrape_interval_seconds": {"type": "integer"},
+          "buffer_max_mb": {"type": "integer"}
         }
       }
     },

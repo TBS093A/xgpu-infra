@@ -11,6 +11,11 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from xgpu_infra import __version__
+from xgpu_infra.collectors import (
+    CollectorProfileRequest,
+    TargetKind,
+    render_collector_profile,
+)
 from xgpu_infra.domain import ManagementMode
 from xgpu_infra.ports import (
     CoreInventoryPort,
@@ -115,6 +120,25 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
                     "steps": [{"name": "destroy_machine", "status": "SUCCEEDED"}],
                     "output": result,
                 }
+
+            if op == "infra.render_collector_profile":
+                profile = render_collector_profile(
+                    CollectorProfileRequest(
+                        target_kind=TargetKind(str(inp["target_kind"])),
+                        site=str(inp["site"]),
+                        otlp_gateway_endpoint=str(inp["otlp_gateway_endpoint"]),
+                        project_id=inp.get("project_id"),
+                        has_nvidia_gpu=bool(inp.get("has_nvidia_gpu", False)),
+                        scrape_interval_seconds=int(inp.get("scrape_interval_seconds", 15)),
+                        buffer_max_mb=int(inp.get("buffer_max_mb", 256)),
+                    )
+                )
+                return {
+                    "status": "SUCCEEDED",
+                    "progress": 1.0,
+                    "steps": [{"name": "render_collector_profile", "status": "SUCCEEDED"}],
+                    "output": profile,
+                }
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ObserveOnlyProtectionError as exc:
@@ -132,6 +156,18 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
                 "sites": [s.to_dict() for s in svc.store.list_sites()],
                 "machines": svc.list_machines(site=body.get("site"), project_id=body.get("project_id")),
             }
+        if capability_name == "infra.collector.profile":
+            return render_collector_profile(
+                CollectorProfileRequest(
+                    target_kind=TargetKind(str(body["target_kind"])),
+                    site=str(body["site"]),
+                    otlp_gateway_endpoint=str(body["otlp_gateway_endpoint"]),
+                    project_id=body.get("project_id"),
+                    has_nvidia_gpu=bool(body.get("has_nvidia_gpu", False)),
+                    scrape_interval_seconds=int(body.get("scrape_interval_seconds", 15)),
+                    buffer_max_mb=int(body.get("buffer_max_mb", 256)),
+                )
+            )
         if capability_name == "infra.host.import":
             mode = ManagementMode(str(body.get("management_mode", "observe-only")))
             machine, created = svc.import_host(
