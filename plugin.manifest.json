@@ -9,7 +9,8 @@
   "scopes": [
     "infra:read",
     "infra:import",
-    "infra:destroy"
+    "infra:destroy",
+    "infra:scan"
   ],
   "capabilities": [
     {
@@ -35,6 +36,12 @@
       "version": "1.0.0",
       "description": "Render versioned OTel + DCGM collector profiles for VM, bare-metal, and K8s.",
       "required_scopes": ["infra:read"]
+    },
+    {
+      "name": "infra.artifact.scan",
+      "version": "1.0.0",
+      "description": "Scan a pinned commit SHA in disposable quarantine and emit SBOM & coverage report (SEC07).",
+      "required_scopes": ["infra:scan"]
     }
   ],
   "operations": [
@@ -81,6 +88,28 @@
           "has_nvidia_gpu": {"type": "boolean"},
           "scrape_interval_seconds": {"type": "integer"},
           "buffer_max_mb": {"type": "integer"}
+        }
+      }
+    },
+    {
+      "name": "infra.scan_source",
+      "summary": "Scan a pinned repository/artifact SHA in disposable quarantine (SEC07)",
+      "description": "Runs SAST, SCA, secret, IaC, and installer heuristics without executing untrusted repo workflows.",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "default_deadline_seconds": 300,
+      "required_scopes": ["infra:scan"],
+      "input_schema": {
+        "type": "object",
+        "required": ["repo_url", "commit_sha", "quarantine_dir"],
+        "properties": {
+          "repo_url": {"type": "string"},
+          "commit_sha": {"type": "string"},
+          "quarantine_dir": {"type": "string"},
+          "artifact_kind": {"type": "string", "enum": ["repo", "tool_skill", "mcp_server", "plugin", "binary"]},
+          "adapter_version": {"type": "string"},
+          "runtime_profile": {"type": "string"}
         }
       }
     },

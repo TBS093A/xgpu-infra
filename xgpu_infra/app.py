@@ -139,6 +139,29 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
                     "steps": [{"name": "render_collector_profile", "status": "SUCCEEDED"}],
                     "output": profile,
                 }
+            if op == "infra.scan_source":
+                from xgpu_infra.quarantine import (
+                    ArtifactKind,
+                    QuarantineScanRequest,
+                    run_quarantine_scan,
+                )
+
+                report = run_quarantine_scan(
+                    QuarantineScanRequest(
+                        repo_url=str(inp["repo_url"]),
+                        commit_sha=str(inp["commit_sha"]),
+                        quarantine_dir=str(inp["quarantine_dir"]),
+                        artifact_kind=ArtifactKind(str(inp.get("artifact_kind", "repo"))),
+                        adapter_version=str(inp.get("adapter_version", "1.0.0")),
+                        runtime_profile=str(inp.get("runtime_profile", "untrusted_workload")),
+                    )
+                )
+                return {
+                    "status": "SUCCEEDED",
+                    "progress": 1.0,
+                    "steps": [{"name": "quarantine_scan", "status": "SUCCEEDED"}],
+                    "output": report.to_dict(),
+                }
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ObserveOnlyProtectionError as exc:
@@ -168,6 +191,27 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
                     buffer_max_mb=int(body.get("buffer_max_mb", 256)),
                 )
             )
+        if capability_name == "infra.artifact.scan":
+            from xgpu_infra.quarantine import (
+                ArtifactKind,
+                QuarantineScanRequest,
+                run_quarantine_scan,
+            )
+
+            try:
+                report = run_quarantine_scan(
+                    QuarantineScanRequest(
+                        repo_url=str(body["repo_url"]),
+                        commit_sha=str(body["commit_sha"]),
+                        quarantine_dir=str(body["quarantine_dir"]),
+                        artifact_kind=ArtifactKind(str(body.get("artifact_kind", "repo"))),
+                        adapter_version=str(body.get("adapter_version", "1.0.0")),
+                        runtime_profile=str(body.get("runtime_profile", "untrusted_workload")),
+                    )
+                )
+                return report.to_dict()
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         if capability_name == "infra.host.import":
             mode = ManagementMode(str(body.get("management_mode", "observe-only")))
             machine, created = svc.import_host(
