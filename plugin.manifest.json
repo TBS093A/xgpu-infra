@@ -1,0 +1,131 @@
+{
+  "schema_version": "1",
+  "id": "xgpu-infra",
+  "name": "XGPU Infrastructure Plugin",
+  "version": "1.0.0",
+  "kind": "integration",
+  "core_api_range": ">=2.0.0,<3.0.0",
+  "tool_namespace": "infra",
+  "scopes": [
+    "infra:read",
+    "infra:import",
+    "infra:destroy"
+  ],
+  "capabilities": [
+    {
+      "name": "infra.inventory.read",
+      "version": "1.0.0",
+      "description": "Read discovered Sites and Machines from xgpu-infra inventory.",
+      "required_scopes": ["infra:read"]
+    },
+    {
+      "name": "infra.host.import",
+      "version": "1.0.0",
+      "description": "Import or refresh an existing local-lab VM or bare-metal host.",
+      "required_scopes": ["infra:import"]
+    },
+    {
+      "name": "infra.machine.destroy",
+      "version": "1.0.0",
+      "description": "Destroy a managed machine (refused for observe-only machines).",
+      "required_scopes": ["infra:destroy"]
+    }
+  ],
+  "operations": [
+    {
+      "name": "infra.list_machines",
+      "summary": "List discovered machines across local-lab sites",
+      "description": "Returns Site/Machine records with management_mode, owner/project, and freshness.",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "default_deadline_seconds": 30,
+      "required_scopes": ["infra:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "site": {"type": "string"},
+          "project_id": {"type": "integer"}
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "items": {"type": "array"}
+        }
+      }
+    },
+    {
+      "name": "infra.import_host",
+      "summary": "Import an existing VM or bare-metal host into XGPU",
+      "description": "Idempotently imports a host in observe-only, execution, or managed mode via Core API.",
+      "mode": "sync",
+      "mutating": true,
+      "idempotent": true,
+      "default_deadline_seconds": 60,
+      "required_scopes": ["infra:import"],
+      "input_schema": {
+        "type": "object",
+        "required": ["external_uid", "name", "site"],
+        "properties": {
+          "external_uid": {"type": "string"},
+          "name": {"type": "string"},
+          "site": {"type": "string"},
+          "project_id": {"type": "integer"},
+          "management_mode": {"type": "string", "enum": ["observe-only", "execution", "managed"]},
+          "online": {"type": "boolean"},
+          "gpu": {"type": "array"},
+          "cpu": {"type": "object"},
+          "ram": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "infra.sync_inventory",
+      "summary": "Re-sync all discovered hosts of a site into XGPU Core",
+      "description": "Idempotently pushes freshness and hardware snapshots through Core /compute/v1/import-host.",
+      "mode": "async",
+      "mutating": true,
+      "idempotent": true,
+      "default_deadline_seconds": 180,
+      "required_scopes": ["infra:import"],
+      "input_schema": {
+        "type": "object",
+        "required": ["site"],
+        "properties": {
+          "site": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "infra.destroy_machine",
+      "summary": "Destroy a managed machine (observe-only machines are protected)",
+      "mode": "async",
+      "mutating": true,
+      "idempotent": false,
+      "default_deadline_seconds": 300,
+      "required_scopes": ["infra:destroy"],
+      "input_schema": {
+        "type": "object",
+        "required": ["external_uid"],
+        "properties": {
+          "external_uid": {"type": "string"}
+        }
+      }
+    }
+  ],
+  "data_ownership": [
+    {
+      "resource": "sites",
+      "owner": "plugin_db",
+      "sync_via": "internal",
+      "notes": "xgpu-infra owns logical Site/Location definitions."
+    },
+    {
+      "resource": "machines",
+      "owner": "plugin_db",
+      "sync_via": "core_api",
+      "notes": "Synced to XGPU Core strictly via versioned POST /compute/v1/import-host (ADR A05/A07)."
+    }
+  ]
+}
