@@ -2,7 +2,10 @@
 
 import pytest
 
-from xgpu_infra.delegation import is_delegation_secret_required, require_delegation_secret_on_startup
+from xgpu_infra.delegation import (
+    is_delegation_secret_required,
+    require_delegation_secret_on_startup,
+)
 
 
 def test_missing_secret_fails_startup_without_explicit_dev_mode(monkeypatch):
