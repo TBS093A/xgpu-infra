@@ -1,4 +1,4 @@
-# xgpu-infra
+# xgpu-plugin-infra
 
 Out-of-process infrastructure integration plugin for **XGPU** (ADR A01, A05, A07; Stage E2 `INF01`).
 
