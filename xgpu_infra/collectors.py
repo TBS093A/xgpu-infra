@@ -139,6 +139,7 @@ def render_collector_profile(req: CollectorProfileRequest) -> dict[str, Any]:
     exporters: dict[str, Any] = {
         "otlphttp/gateway": {
             "endpoint": req.otlp_gateway_endpoint,
+            "encoding": "json",
             "retry_on_failure": {
                 "enabled": True,
                 "initial_interval": "2s",

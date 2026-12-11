@@ -43,8 +43,9 @@ def test_obs01_vm_gpu_collector_profile_has_dcgm_multiline_and_bounded_buffer():
     # Multiline traceback operator present
     ops = otel["receivers"]["journald/host"]["operators"]
     assert any(o["type"] == "recombine" and "Traceback" in o["is_first_entry"] for o in ops)
-    # Bounded disk buffer & retry policy present
+    # Bounded disk buffer, JSON OTLP encoding & retry policy present
     exp = otel["exporters"]["otlphttp/gateway"]
+    assert exp["encoding"] == "json"
     assert exp["sending_queue"]["storage"] == "file_storage/buffer"
     assert exp["retry_on_failure"]["enabled"] is True
     assert profile["buffer_policy"]["delivery_semantics"] == "at_least_once_bounded_drop_on_overflow"
