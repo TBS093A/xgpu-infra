@@ -18,11 +18,11 @@ def _client() -> tuple[TestClient, FakeCoreInventoryAdapter]:
 
 def test_health_and_manifest_contract():
     client, _ = _client()
-    assert client.get("/health").json() == {"status": "ok", "plugin_id": "xgpu-infra", "version": "1.0.0"}
+    assert client.get("/health").json() == {"status": "ok", "plugin_id": "xgpu-infra", "version": "1.1.0"}
     manifest = client.get("/manifest").json()
     assert manifest["id"] == "xgpu-infra"
     assert manifest["tool_namespace"] == "infra"
-    assert manifest["core_api_range"] == ">=2.0.0,<3.0.0"
+    assert manifest["core_api_range"] == ">=2.1.0,<3.0.0"
     assert load_manifest()["operations"]
 
 
