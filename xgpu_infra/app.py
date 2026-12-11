@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +63,17 @@ def create_app(
     service: InfraInventoryService | None = None,
     *,
     delegation_secret: str | None = None,
+    _defer_startup_check: bool = False,
 ) -> FastAPI:
-    require_delegation_secret_on_startup(delegation_secret)
-    app = FastAPI(title="xgpu-infra", version=__version__)
+    if not _defer_startup_check:
+        require_delegation_secret_on_startup(delegation_secret)
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        require_delegation_secret_on_startup(delegation_secret)
+        yield
+
+    app = FastAPI(title="xgpu-infra", version=__version__, lifespan=_lifespan)
     svc = service or build_default_service()
     manifest_doc = load_manifest()
     op_scopes = {
@@ -297,4 +306,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(_defer_startup_check=True)
