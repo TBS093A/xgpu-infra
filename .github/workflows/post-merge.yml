@@ -1,0 +1,19 @@
+# POST-MERGE = release qualification of the merged develop commit.
+# release.yml starts automatically when this run is green.
+name: post-merge
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: post-merge
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    uses: ./.github/workflows/pre-merge.yml

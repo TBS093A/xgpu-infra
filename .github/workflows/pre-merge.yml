@@ -1,0 +1,214 @@
+# PRE-MERGE gate for xgpu-infra (same model as render-app-backend / render-app-frontend).
+name: pre-merge
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+env:
+  FAIL_SEVERITIES: CRITICAL
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.75.0
+
+jobs:
+  ci-policy:
+    name: CI trust & SHA-pin policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: audit workflow trust boundaries & SHA pinning
+        run: python3 ci-gate.py ci-policy .github/workflows
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-ci-policy
+          path: gate-results.json
+          if-no-files-found: ignore
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: gitleaks on tracked files
+        run: |
+          set -euo pipefail
+          mkdir .gitleaks-src
+          git archive HEAD | tar -x -C .gitleaks-src
+          rc=0
+          docker run --rm -v "$PWD:/src" "$GITLEAKS_IMAGE" \
+            dir /src/.gitleaks-src --redact --no-banner \
+            --report-format json --report-path /src/gitleaks-report.json || rc=$?
+          rm -rf .gitleaks-src
+          leaks=$(python3 -c "import json; print(len(json.load(open('gitleaks-report.json'))))" 2>/dev/null || echo "?")
+          python3 ci-gate.py result secrets "$rc" "$leaks leaks in tracked files"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-secrets
+          path: |
+            gate-results.json
+            gitleaks-report.json
+          if-no-files-found: ignore
+
+  sca-fs:
+    name: SCA dependencies (Trivy fs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: trivy fs dependency scan
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" fs \
+            --format json --output /src/trivy-fs-report.json \
+            --severity HIGH,CRITICAL /src
+          python3 ci-gate.py trivy trivy-fs-report.json --name sca-fs \
+            --fail-on "$FAIL_SEVERITIES" --ignore-unfixed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-sca-fs
+          path: |
+            gate-results.json
+            trivy-fs-report.json
+          if-no-files-found: ignore
+
+  iac:
+    name: IaC scan (Trivy config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: trivy config scan
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" config \
+            --format json --output /src/trivy-config-report.json \
+            --severity HIGH,CRITICAL /src
+          python3 ci-gate.py trivy-config trivy-config-report.json --name iac --fail-on "$FAIL_SEVERITIES"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-iac
+          path: |
+            gate-results.json
+            trivy-config-report.json
+          if-no-files-found: ignore
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: ruff check
+        run: |
+          set -uo pipefail
+          rc=0
+          pip install --quiet ruff && ruff check xgpu_infra tests || rc=$?
+          python3 ci-gate.py result lint "$rc" "ruff check"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-lint
+          path: gate-results.json
+          if-no-files-found: ignore
+
+  unit-tests:
+    name: tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: pytest suite
+        run: |
+          set -uo pipefail
+          rc=0
+          pip install -r requirements.txt pytest && python -m pytest -q tests || rc=$?
+          python3 ci-gate.py result unit-tests "$rc" "pytest suite"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-unit-tests
+          path: gate-results.json
+          if-no-files-found: ignore
+
+  gate:
+    name: pre-merge gate
+    needs: [ci-policy, secrets, sca-fs, iac, lint, unit-tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false, sparse-checkout: build-pr-comment.py, sparse-checkout-cone-mode: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: gate-*, path: gates }
+      - name: Merge verdicts and render the table
+        env:
+          CI_MODE: gate
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_RESULT: ${{ contains(needs.*.result, 'failure') && 'FAILURE' || (contains(needs.*.result, 'cancelled') && 'ABORTED' || 'SUCCESS') }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find gates -name gate-results.json)
+          if [ "${#files[@]}" -gt 0 ]; then jq -s 'add' "${files[@]}" > gate-results.json; else echo '{}' > gate-results.json; fi
+          python3 build-pr-comment.py > comment.json
+          jq -r .body comment.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Sticky PR comment
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker='<!-- pre-merge-gate -->'
+          body="$(jq -r .body comment.json)"$'\n'"$marker"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                 -q ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id" | tail -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+      - name: Verdict
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "::error::PRE-MERGE gate failed - do not merge"; exit 1; fi
+          done
+          echo "PRE-MERGE gate passed"
+
