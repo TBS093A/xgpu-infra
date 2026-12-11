@@ -13,12 +13,14 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 TOKEN_PREFIX = "xgpu_dlg_v1."
+logger = logging.getLogger(__name__)
 
 
 class DelegationAuthError(PermissionError):
@@ -141,18 +143,33 @@ def resolve_delegation_secret(explicit: str | None = None) -> str | None:
     return val.strip()
 
 
+INSECURE_DEV_MODE_ENV = "XGPU_PLUGIN_INSECURE_DEV_MODE"
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def is_insecure_dev_mode() -> bool:
+    """Unauthenticated calls are allowed only when explicitly opted into, and never in production."""
+    flag = (os.getenv(INSECURE_DEV_MODE_ENV) or "").strip().lower() in _TRUTHY
+    production = (os.getenv("XGPU_ENV") or "").strip().lower() in {"prod", "production"}
+    return flag and not production
+
+
 def is_delegation_secret_required() -> bool:
-    env = (os.getenv("XGPU_ENV") or "").strip().lower()
-    flag = (os.getenv("XGPU_REQUIRE_DELEGATION_SECRET") or "").strip().lower()
-    return env in {"prod", "production"} or flag in {"1", "true", "yes"}
+    """Fail closed by default: only the explicit insecure dev mode skips delegation verification."""
+    return not is_insecure_dev_mode()
 
 
 def require_delegation_secret_on_startup(explicit: str | None = None) -> str | None:
-    """Fail closed at startup when running in production without XGPU_DELEGATION_SECRET."""
+    """Refuse to start without XGPU_DELEGATION_SECRET unless the insecure dev mode is set explicitly."""
     secret = resolve_delegation_secret(explicit)
-    if is_delegation_secret_required() and secret is None:
-        raise RuntimeError(
-            "XGPU_DELEGATION_SECRET must be set when XGPU_ENV=production or XGPU_REQUIRE_DELEGATION_SECRET=true"
+    if secret is None:
+        if is_delegation_secret_required():
+            raise RuntimeError(
+                f"XGPU_DELEGATION_SECRET must be set (or {INSECURE_DEV_MODE_ENV}=true for local development only)"
+            )
+        logger.warning(
+            "%s is on: plugin operations are NOT authenticated; never use this outside local development",
+            INSECURE_DEV_MODE_ENV,
         )
     return secret
 
