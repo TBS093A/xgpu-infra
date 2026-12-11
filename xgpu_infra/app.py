@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from xgpu_infra import __version__
@@ -15,6 +15,12 @@ from xgpu_infra.collectors import (
     CollectorProfileRequest,
     TargetKind,
     render_collector_profile,
+)
+from xgpu_infra.delegation import (
+    DelegationAuthError,
+    extract_bearer_token,
+    resolve_delegation_secret,
+    verify_delegation_token,
 )
 from xgpu_infra.domain import ManagementMode
 from xgpu_infra.ports import (
@@ -50,10 +56,46 @@ def build_default_service() -> InfraInventoryService:
     return InfraInventoryService(store=store, core=core)
 
 
-def create_app(service: InfraInventoryService | None = None) -> FastAPI:
+def create_app(
+    service: InfraInventoryService | None = None,
+    *,
+    delegation_secret: str | None = None,
+) -> FastAPI:
     app = FastAPI(title="xgpu-infra", version=__version__)
     svc = service or build_default_service()
+    manifest_doc = load_manifest()
+    op_scopes = {
+        op["name"]: tuple(op.get("required_scopes") or ())
+        for op in manifest_doc.get("operations", [])
+    }
+    cap_scopes = {
+        cap["name"]: tuple(cap.get("required_scopes") or ())
+        for cap in manifest_doc.get("capabilities", [])
+    }
     app.state.infra_service = svc
+
+    def _enforce_delegation(
+        authorization: str | None,
+        *,
+        required_scopes: tuple[str, ...],
+        project_id: int | None = None,
+    ) -> None:
+        secret = resolve_delegation_secret(delegation_secret)
+        if secret is None:
+            return
+        token = extract_bearer_token(authorization)
+        if not token:
+            raise HTTPException(status_code=401, detail="Missing Bearer delegation token")
+        try:
+            verify_delegation_token(
+                token,
+                secret=secret,
+                expected_audience=manifest_doc["id"],
+                expected_project_id=project_id,
+                required_scopes=required_scopes,
+            )
+        except DelegationAuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -64,9 +106,14 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
         return load_manifest()
 
     @app.post("/operations/execute")
-    def execute_operation(body: OperationExecuteRequest) -> dict[str, Any]:
+    def execute_operation(
+        body: OperationExecuteRequest,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
         op = body.operation_name
         inp = body.input or {}
+        pid = int(inp["project_id"]) if inp.get("project_id") is not None else None
+        _enforce_delegation(authorization, required_scopes=op_scopes.get(op, ()), project_id=pid)
         try:
             if op == "infra.list_machines":
                 items = svc.list_machines(site=inp.get("site"), project_id=inp.get("project_id"))
@@ -172,8 +219,18 @@ def create_app(service: InfraInventoryService | None = None) -> FastAPI:
         raise HTTPException(status_code=404, detail=f"Unsupported operation: {op}")
 
     @app.post("/capabilities/{capability_name}")
-    def invoke_capability(capability_name: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def invoke_capability(
+        capability_name: str,
+        payload: dict[str, Any] | None = None,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
         body = payload or {}
+        pid = int(body["project_id"]) if body.get("project_id") is not None else None
+        _enforce_delegation(
+            authorization,
+            required_scopes=cap_scopes.get(capability_name, ()),
+            project_id=pid,
+        )
         if capability_name == "infra.inventory.read":
             return {
                 "sites": [s.to_dict() for s in svc.store.list_sites()],
