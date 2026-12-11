@@ -157,9 +157,37 @@ jobs:
           path: gate-results.json
           if-no-files-found: ignore
 
+  image:
+    name: image build & smoke (GET /health)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: docker build, run, GET /health
+        run: |
+          set -uo pipefail
+          rc=0
+          {
+            docker build -t plugin:ci . \
+              && docker run -d --name plugin-ci -p 8000:8000 \
+                   -e XGPU_DELEGATION_SECRET=ci-delegation-placeholder-000000000000 \
+                   -e XGPU_ARTEX_EMITTER_SECRET=ci-emitter-placeholder-0000000000000 plugin:ci \
+              && for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done \
+              && curl -sf http://127.0.0.1:8000/health
+          } || rc=$?
+          [ "$rc" = 0 ] || docker logs plugin-ci || true
+          python3 ci-gate.py result tests "$rc" "docker build + GET /health"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-image
+          path: gate-results.json
+          if-no-files-found: ignore
+
   gate:
     name: pre-merge gate
-    needs: [ci-policy, secrets, sca-fs, iac, lint, unit-tests]
+    needs: [ci-policy, secrets, sca-fs, iac, lint, unit-tests, image]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

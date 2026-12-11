@@ -1,0 +1,6 @@
+{
+  "ci-policy": {
+    "passed": true,
+    "detail": "all workflow actions SHA-pinned and trust boundaries verified"
+  }
+}

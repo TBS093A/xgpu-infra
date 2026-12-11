@@ -14,6 +14,7 @@ permissions:
   actions: read
   contents: write
   pull-requests: write
+  packages: write
 
 concurrency:
   group: release
@@ -82,6 +83,25 @@ jobs:
           rc=0
           git push origin "$SHA:refs/heads/main" || rc=$?
           python3 ci-gate.py result promote "$rc" "main -> ${SHA:0:8}"
+
+      - name: Publish image (ghcr.io)
+        if: steps.version.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          rc=0
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin \
+              && docker build -t "$image:$VERSION" -t "$image:sha-${SHA:0:7}" -t "$image:latest" . \
+              && docker push "$image:$VERSION" \
+              && docker push "$image:sha-${SHA:0:7}" \
+              && docker push "$image:latest"
+          } || rc=$?
+          docker logout ghcr.io > /dev/null 2>&1 || true
+          python3 ci-gate.py result push "$rc" "$image:$VERSION"
 
       - name: Tag and GitHub Release
         if: steps.version.outputs.skip == 'false'
