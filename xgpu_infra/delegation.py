@@ -139,3 +139,20 @@ def resolve_delegation_secret(explicit: str | None = None) -> str | None:
     if val is None or not val.strip():
         return None
     return val.strip()
+
+
+def is_delegation_secret_required() -> bool:
+    env = (os.getenv("XGPU_ENV") or "").strip().lower()
+    flag = (os.getenv("XGPU_REQUIRE_DELEGATION_SECRET") or "").strip().lower()
+    return env in {"prod", "production"} or flag in {"1", "true", "yes"}
+
+
+def require_delegation_secret_on_startup(explicit: str | None = None) -> str | None:
+    """Fail closed at startup when running in production without XGPU_DELEGATION_SECRET."""
+    secret = resolve_delegation_secret(explicit)
+    if is_delegation_secret_required() and secret is None:
+        raise RuntimeError(
+            "XGPU_DELEGATION_SECRET must be set when XGPU_ENV=production or XGPU_REQUIRE_DELEGATION_SECRET=true"
+        )
+    return secret
+

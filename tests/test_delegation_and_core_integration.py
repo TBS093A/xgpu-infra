@@ -117,3 +117,17 @@ def test_infra_enforces_receiver_side_core_delegation_token() -> None:
     )
     assert r_ok_op.status_code == 200
     assert r_ok_op.json()["status"] == "SUCCEEDED"
+
+
+def test_production_startup_requires_delegation_secret(monkeypatch):
+    import pytest
+
+    monkeypatch.delenv("XGPU_DELEGATION_SECRET", raising=False)
+    monkeypatch.setenv("XGPU_ENV", "production")
+    with pytest.raises(RuntimeError, match="XGPU_DELEGATION_SECRET"):
+        create_app()
+
+    monkeypatch.setenv("XGPU_DELEGATION_SECRET", "prod-secret-value")
+    app = create_app()
+    assert app is not None
+
