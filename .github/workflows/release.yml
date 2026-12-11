@@ -95,7 +95,7 @@ jobs:
           gh release create "v$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
-            --title "xgpu-infra v$VERSION" \
+            --title "xgpu-plugin-infra v$VERSION" \
             --generate-notes \
             "${assets[@]}" || rc=$?
           python3 ci-gate.py result tag "$rc" "v$VERSION (${#assets[@]} release files)"

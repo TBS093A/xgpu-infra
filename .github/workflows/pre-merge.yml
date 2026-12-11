@@ -1,4 +1,4 @@
-# PRE-MERGE gate for xgpu-infra (same model as render-app-backend / render-app-frontend).
+# PRE-MERGE gate for xgpu-plugin-infra (same model as xgpu-backend / xgpu-frontend).
 name: pre-merge
 
 on:
