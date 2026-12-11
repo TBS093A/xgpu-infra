@@ -135,7 +135,12 @@ def create_app(
                     "status": "SUCCEEDED",
                     "progress": 1.0,
                     "steps": [{"name": "list_machines", "status": "SUCCEEDED"}],
-                    "output": {"items": items},
+                    # the counts feed the dashboard section's stat cards (manifest ui)
+                    "output": {
+                        "items": items,
+                        "site_count": len({m.get("site") for m in items}),
+                        "online_count": sum(1 for m in items if m.get("online")),
+                    },
                 }
 
             if op == "infra.import_host":
